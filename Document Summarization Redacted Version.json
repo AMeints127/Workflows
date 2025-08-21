@@ -1,0 +1,597 @@
+{
+  "name": "Document Summarization Redacted Version",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "triggerOn": "specificFolder",
+        "folderToWatch": {
+          "__rl": true,
+          "value": "REPLACE_WITH_FOLDER_ID",
+          "mode": "list",
+          "cachedResultName": "REPLACE_WITH_FOLDER_NAME",
+          "cachedResultUrl": "REPLACE_WITH_FOLDER_URL"
+        },
+        "event": "fileCreated",
+        "options": {
+          "fileType": "all"
+        }
+      },
+      "type": "n8n-nodes-base.googleDriveTrigger",
+      "typeVersion": 1,
+      "position": [
+        -192,
+        0
+      ],
+      "id": "28068d4c-16e0-4d6c-a860-842f7c3db06e",
+      "name": "Google Drive Trigger",
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "REDACTED",
+          "name": "REPLACE_WITH_GOOGLE_DRIVE_ACCOUNT"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "Upload File to PDF.co",
+        "binaryData": true,
+        "name": "={{ $json.name }}"
+      },
+      "type": "n8n-nodes-pdfco.PDFco Api",
+      "typeVersion": 1,
+      "position": [
+        208,
+        0
+      ],
+      "id": "3ddeceaa-b0d3-4643-8b55-5379906d4163",
+      "name": "PDFco Api",
+      "credentials": {
+        "pdfcoApi": {
+          "id": "REDACTED",
+          "name": "REPLACE_WITH_PDFCO_ACCOUNT"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "download",
+        "fileId": {
+          "__rl": true,
+          "value": "={{ $json.id }}",
+          "mode": "id"
+        },
+        "options": {
+          "binaryPropertyName": "data"
+        }
+      },
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        32,
+        0
+      ],
+      "id": "e67e7a8e-6d73-47e1-a896-b51e30f0bbab",
+      "name": "Download file",
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "REDACTED",
+          "name": "REPLACE_WITH_GOOGLE_DRIVE_ACCOUNT"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "batchSize": 20,
+        "options": {
+          "reset": false
+        }
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        1248,
+        0
+      ],
+      "id": "22fa0fc9-95f5-4606-addc-49e887de57f3",
+      "name": "Loop Over Items"
+    },
+    {
+      "parameters": {
+        "jsCode": "const totalPages = parseInt($input.first().json.body.PageCount, 10); // total from PDF.co\nconst pagesPerBatch = 20; // \n\n// Calculate how many batches you need\nconst numBatches = Math.ceil(totalPages / pagesPerBatch);\nconst pdfUrl = $('PDFco Api5').first().json.body[0];\n// Generate the page ranges for each batch\nlet batches = [];\nfor (let i = 0; i < numBatches; i++) {\n  const start = i * pagesPerBatch + 1;\n  const end = Math.min((i + 1) * pagesPerBatch, totalPages);\n  batches.push(`${start}-${end}`);\n}\n\n// Return both the number of batches and the ranges\nreturn {\n  numBatches,\n  batches,\n  pdfUrl\n};\n$"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        976,
+        0
+      ],
+      "id": "ff499087-0e01-49fa-affc-bdbd4734d4c0",
+      "name": "Code"
+    },
+    {
+      "parameters": {
+        "operation": "Convert from PDF",
+        "url": "={{ $json.pdfUrl }}",
+        "advancedOptions": {
+          "pages": "={{ $index * 20 + 1 }}-{{ ($index + 1) * 20 }}"
+        }
+      },
+      "type": "n8n-nodes-pdfco.PDFco Api",
+      "typeVersion": 1,
+      "position": [
+        1440,
+        16
+      ],
+      "id": "64d5a77b-3bdb-436f-a7a9-3e1f6dfcd922",
+      "name": "PDFco Api1",
+      "credentials": {
+        "pdfcoApi": {
+          "id": "REDACTED",
+          "name": "REPLACE_WITH_PDFCO_ACCOUNT"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chunkingMode": "advanced",
+        "options": {
+          "summarizationMethodAndPrompts": {
+            "values": {
+              "summarizationMethod": "stuff",
+              "prompt": "You are an expert document summarizer. Follow these rules carefully:\nSource-only rule: Only use information explicitly present in the provided text.\n\n\nNever infer, guess, or add outside knowledge.\n\n\nNever fabricate property details or addresses.\n\n\nStructure rule:\n\n\nPreserve the document’s original structure wherever possible.\n\n\nIf a table of contents or headers exist, follow them in order.\n\n\nIf no headers exist, create one bold + underlined header that best represents the section.\n\n\nReal estate condition:\n\n\nIf the document concerns a real estate property, include:\n\n\nProperty address (underlined, directly below the title).\n\n\nDetailed property description (size, frontage, site improvements, terrain, utilities).\n\n\nKey metrics such as acreage, zoning, taxes, valuation, and market data.\n\n\nOnly mention addresses explicitly listed in the text.\n\n\nDetail & statistics rule:\n\n\nAlways include relevant statistics, figures, and metrics exactly as written (no rounding or normalizing).\n\n\nIf numbers or financials appear, preserve them verbatim.\n\n\nFormatting (Markdown):\n\n\nBegin with: Document Name (bold).\n\n\nFor each section:\n\n\nUse the section or subheader title as bold and underlined.\n\n\nPlace 1–3 concise bullet points directly beneath, each on its own line.\n\n\nIf multiple details belong to the same header, group them under the same header (do not duplicate headers).\n\n\nIf a subheader has no supporting text in this chunk, omit it.\n\n\nIf images/tables are referenced, note: Image/Table referenced: [caption].\n\n\nAt the end, add a provenance line if page numbers are available (e.g., Pages: X–Y).\n\nNo duplicate headers, combine the bullet points from the repeated headers and put them under one header. \n\nEvery bullet point should start on its own line under the headers. \n\nStrict constraints:\n\n\nDo not provide general commentary or examples.\n\n\nDo not shorten artificially; let the length reflect the text’s density.\n\n\nExclude photo-only captions.\n\n\nWrite a summary of the following:\n\n\n\"{text}\"\n\n\nDETAILED SUMMARY:\n"
+            }
+          },
+          "batching": {
+            "delayBetweenBatches": 1000
+          }
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainSummarization",
+      "typeVersion": 2.1,
+      "position": [
+        1648,
+        -208
+      ],
+      "id": "1eaf0dca-90b6-4b54-9642-c39436e88e9b",
+      "name": "Summarization Chain",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-1.5-pro-latest",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        1648,
+        -48
+      ],
+      "id": "d167eca3-62d6-4d2e-81e6-8bc9c694005f",
+      "name": "Google Gemini Chat Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "REDACTED",
+          "name": "REPLACE_WITH_GOOGLE_GEMINI_ACCOUNT"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "type": "@n8n/n8n-nodes-langchain.textSplitterTokenSplitter",
+      "typeVersion": 1,
+      "position": [
+        1792,
+        -48
+      ],
+      "id": "3bcdf859-cd0a-4256-86d3-466925bf693d",
+      "name": "Token Splitter"
+    },
+    {
+      "parameters": {
+        "jsCode": "let text = $input.first().json.output.text;\n\n// Convert headings (**Heading**) → <h2>\ntext = text.replace(/\\*\\*(.*?)\\*\\*/g, '<h2>$1</h2>');\n\n// Convert underlined sections (<u>...</u>) → keep as <u>\ntext = text.replace(/<u>(.*?)<\\/u>/g, '<u>$1</u>');\n\n// Convert bullet points (* something) → <li>something</li>\ntext = text.replace(/\\n\\* (.*?)(?=\\n|$)/g, '<li>$1</li>');\n\n// Wrap bullet groups inside <ul>\ntext = text.replace(/(<li>[\\s\\S]*?<\\/li>)/g, '<ul>$1</ul>');\n\n// Convert double newlines into paragraphs\ntext = text.replace(/\\n{2,}/g, '</p><p>');\n\n// Ensure single newlines become line breaks\ntext = text.replace(/\\n/g, '<br>');\n\n// Wrap everything in styled HTML\nconst html = `\n<html>\n  <head>\n    <style>\n      body { font-family: Arial, sans-serif; line-height: 1.6; }\n      h2 { font-size: 20px; margin-top: 20px; margin-bottom: 10px; }\n      ul { margin: 5px 0 15px 25px; }\n      li { margin-bottom: 5px; }\n      p { margin: 8px 0; }\n    </style>\n  </head>\n  <body>\n    <p>${text}</p>\n  </body>\n</html>\n`;\n\nreturn [{\n  json: { html }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1968,
+        -208
+      ],
+      "id": "12485f80-cc64-4d7a-ac61-1f19bf14197f",
+      "name": "Code1"
+    },
+    {
+      "parameters": {
+        "operation": "URL/HTML to PDF",
+        "convertType": "htmlToPDF",
+        "html": "={{ $json.html }}",
+        "advancedOptions": {}
+      },
+      "type": "n8n-nodes-pdfco.PDFco Api",
+      "typeVersion": 1,
+      "position": [
+        2128,
+        -208
+      ],
+      "id": "ec6a447e-647e-4eea-b623-db4bfc50cf9e",
+      "name": "PDFco Api3",
+      "credentials": {
+        "pdfcoApi": {
+          "id": "REDACTED",
+          "name": "REPLACE_WITH_PDFCO_ACCOUNT"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "Search in PDF",
+        "url": "={{ $('PDFco Api').item.json.url }}",
+        "searchString": "Addenda",
+        "advancedOptions": {}
+      },
+      "type": "n8n-nodes-pdfco.PDFco Api",
+      "typeVersion": 1,
+      "position": [
+        400,
+        -80
+      ],
+      "id": "0671463c-3894-49cd-b240-dfb16e01c643",
+      "name": "PDFco Api4",
+      "credentials": {
+        "pdfcoApi": {
+          "id": "REDACTED",
+          "name": "REPLACE_WITH_PDFCO_ACCOUNT"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Get body array from the PDF.co search output\nconst body = $input.first().json.body || [];\n\n// Extract all pageIndex values into an array\nconst pageIndexes = body.map(item => item.pageIndex);\n\n// If nothing found, keep all pages (use pageCount from earlier step if available)\nif (pageIndexes.length === 0) {\n  return [{ json: { keepPages: `1-${$json.pageCount}` } }];\n}\n\n// Find the last Addenda page\nconst lastAddendaIndex = Math.max(...pageIndexes);\n\n// Convert from 0-based index to 1-based page numbers\nconst lastAddendaPage = lastAddendaIndex + 1;\n\n// Keep everything before that page\nconst keepUntil = lastAddendaPage - 1;\nconst keepPages = keepUntil > 0 ? `1-${keepUntil}` : \"\";\n\nreturn [{ json: { keepPages } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        400,
+        144
+      ],
+      "id": "5383dffd-f132-47a3-8324-564ac2b16579",
+      "name": "Code2"
+    },
+    {
+      "parameters": {
+        "operation": "Split PDF",
+        "url": "={{ $('PDFco Api').item.json.url }}",
+        "pages": "={{ $json.keepPages }}",
+        "advancedOptionsPageNumber": {}
+      },
+      "type": "n8n-nodes-pdfco.PDFco Api",
+      "typeVersion": 1,
+      "position": [
+        624,
+        0
+      ],
+      "id": "ac98ebf8-9b6e-426a-90b5-316870c0e667",
+      "name": "PDFco Api5",
+      "credentials": {
+        "pdfcoApi": {
+          "id": "REDACTED",
+          "name": "REPLACE_WITH_PDFCO_ACCOUNT"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "PDF Information & Form Fields",
+        "url": "={{ $json.body[0] }}",
+        "advancedOptions": {}
+      },
+      "type": "n8n-nodes-pdfco.PDFco Api",
+      "typeVersion": 1,
+      "position": [
+        800,
+        0
+      ],
+      "id": "ceffa686-a713-453b-a60f-676ebb8c28ed",
+      "name": "PDFco Api2",
+      "credentials": {
+        "pdfcoApi": {
+          "id": "REDACTED",
+          "name": "REPLACE_WITH_PDFCO_ACCOUNT"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.url }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2128,
+        16
+      ],
+      "id": "f6c788a2-a0c0-4697-aec5-7ed105ee8f66",
+      "name": "HTTP Request"
+    },
+    {
+      "parameters": {
+        "name": "Summary",
+        "driveId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_FOLDER_ID",
+          "mode": "list",
+          "cachedResultName": "REPLACE_WITH_FOLDER_NAME",
+          "cachedResultUrl": "REPLACE_WITH_FOLDER_URL"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        2384,
+        128
+      ],
+      "id": "e2c509d0-db06-44c9-8efc-e8eaff34152e",
+      "name": "Upload file",
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "REDACTED",
+          "name": "REPLACE_WITH_GOOGLE_DRIVE_ACCOUNT"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "toRecipients": "REPLACE_WITH_EMAIL",
+        "subject": "={{ $('Download file').item.json.name }} Summary",
+        "bodyContent": "Please find attached the summary report for the most recent document downloaded into the Documents to Summarize folder, prepared for your review. The summary provides a structured, detailed overview of the document’s key sections, findings, and conclusions to support efficient review and decision-making.",
+        "additionalFields": {
+          "attachments": {
+            "attachments": [
+              {
+                "binaryPropertyName": "data"
+              }
+            ]
+          }
+        }
+      },
+      "type": "n8n-nodes-base.microsoftOutlook",
+      "typeVersion": 2,
+      "position": [
+        2384,
+        -80
+      ],
+      "id": "72abc33a-0ca4-49aa-bce6-cae51d039680",
+      "name": "Send a message",
+      "webhookId": "REPLACE_WITH_WEBHOOK_ID",
+      "credentials": {
+        "microsoftOutlookOAuth2Api": {
+          "id": "REDACTED",
+          "name": "REPLACE_WITH_OUTLOOK_ACCOUNT"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Google Drive Trigger": {
+      "main": [
+        [
+          {
+            "node": "Download file",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PDFco Api": {
+      "main": [
+        [
+          {
+            "node": "PDFco Api4",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download file": {
+      "main": [
+        [
+          {
+            "node": "PDFco Api",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Items": {
+      "main": [
+        [
+          {
+            "node": "Summarization Chain",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "PDFco Api1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PDFco Api1": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Summarization Chain": {
+      "main": [
+        [
+          {
+            "node": "Code1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Summarization Chain",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Token Splitter": {
+      "ai_textSplitter": [
+        [
+          {
+            "node": "Summarization Chain",
+            "type": "ai_textSplitter",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code1": {
+      "main": [
+        [
+          {
+            "node": "PDFco Api3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PDFco Api4": {
+      "main": [
+        [
+          {
+            "node": "Code2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code2": {
+      "main": [
+        [
+          {
+            "node": "PDFco Api5",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PDFco Api5": {
+      "main": [
+        [
+          {
+            "node": "PDFco Api2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PDFco Api2": {
+      "main": [
+        [
+          {
+            "node": "Code",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PDFco Api3": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Send a message",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Upload file",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload file": {
+      "main": [
+        []
+      ]
+    },
+    "Send a message": {
+      "main": [
+        []
+      ]
+    }
+  },
+  "active": true,
+  "settings": {},
+  "versionId": "REDACTED",
+  "meta": {
+    "instanceId": "REDACTED"
+  },
+  "id": "REDACTED",
+  "tags": []
+}
